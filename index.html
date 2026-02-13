@@ -55,25 +55,32 @@
     }
 
 .result-box {
-    margin-top: 20px;
-    padding: 20px;
-    background: #000;
-    border: 2px solid #4CAF50;
-    border-radius: 8px;
-    font-size: 22px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    min-height: 50px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  margin-top: 20px;
+  padding: 20px;
+  background: #000;
+  border: 2px solid #4CAF50;
+  border-radius: 8px;
+  min-height: 70px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
 }
 
-    .result {
-        margin-top: 20px;
-        font-size: 18px;
-        font-weight: bold;
-    }
+.result-box .duration {
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.85;
+  letter-spacing: 0.5px;
+}
+
+.result-box .interval {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
 </style>
 </head>
 
@@ -94,7 +101,8 @@
     <input type="number" id="countValue" min="1" placeholder="Enter a small number">
 
 <div class="result-box" id="result">
-    Interval will appear here
+  <div class="duration" id="durationText">Duration: —</div>
+  <div class="interval" id="intervalText">Interval: —</div>
 </div>
 
 <script>
@@ -102,7 +110,9 @@ const finishInput = document.getElementById("finishTime");
 const manualStartInput = document.getElementById("manualStartTime");
 const countInput = document.getElementById("countValue");
 const clearManualBtn = document.getElementById("clearManualBtn");
-const resultDiv = document.getElementById("result");
+
+const durationDiv = document.getElementById("durationText");
+const intervalDiv = document.getElementById("intervalText");
 
 let liveTimer = null;
 
@@ -119,7 +129,6 @@ window.addEventListener("load", () => {
   startLiveUpdates();
 });
 
-// Save inputs whenever they change, and restart live updates
 finishInput.addEventListener("input", () => {
   localStorage.setItem("finishTime", finishInput.value);
   startLiveUpdates();
@@ -131,7 +140,6 @@ countInput.addEventListener("input", () => {
 });
 
 manualStartInput.addEventListener("input", () => {
-  // Save manual start (or clear it if empty)
   if (manualStartInput.value) {
     localStorage.setItem("manualStartTime", manualStartInput.value);
   } else {
@@ -140,7 +148,6 @@ manualStartInput.addEventListener("input", () => {
   startLiveUpdates();
 });
 
-// Clear Manual button
 clearManualBtn.addEventListener("click", () => {
   manualStartInput.value = "";
   localStorage.removeItem("manualStartTime");
@@ -154,8 +161,8 @@ function startLiveUpdates() {
     liveTimer = null;
   }
 
-  calculateInterval();
-  liveTimer = setInterval(calculateInterval, 1000);
+  calculateTimes();
+  liveTimer = setInterval(calculateTimes, 1000);
 }
 
 function buildTimeFromHHMM(hhmm, referenceDate) {
@@ -168,21 +175,40 @@ function buildTimeFromHHMM(hhmm, referenceDate) {
   return d;
 }
 
-function calculateInterval() {
+function formatHMS(totalSeconds) {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+
+  if (h > 0) return `${h} hr ${m} min ${s.toString().padStart(2, "0")} sec`;
+  return `${m} min ${s.toString().padStart(2, "0")} sec`;
+}
+
+function formatDuration(diffMs) {
+  // Duration is not "live" in the sense of changing every second when manual start is used,
+  // but when using current time as start, it will shrink as time passes. That’s fine.
+  const totalSeconds = Math.max(0, Math.round(diffMs / 1000));
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+
+  if (h > 0) return `${h} hr ${m} min`;
+  return `${m} min`;
+}
+
+function calculateTimes() {
   const finishValue = finishInput.value;
-  const manualStartValue = manualStartInput.value; // optional
+  const manualStartValue = manualStartInput.value;
   const count = parseInt(countInput.value, 10);
 
   if (!finishValue || !count || count <= 0) {
-    resultDiv.textContent = "Please enter a valid finish time and count.";
+    durationDiv.textContent = "Duration: —";
+    intervalDiv.textContent = "Interval: —";
     return;
   }
 
   const nowReal = new Date();
 
-  // Decide start time:
-  // - If Manual Start has a value, use that (today or yesterday if it would otherwise be in the future)
-  // - Otherwise, use real current time
+  // Start time selection
   let startTime;
   let usingManual = false;
 
@@ -190,8 +216,7 @@ function calculateInterval() {
     usingManual = true;
     startTime = buildTimeFromHHMM(manualStartValue, nowReal);
 
-    // If manual start is later than the real current time, assume it was yesterday
-    // (so it's a "start time I already began", not a future start)
+    // If manual start is in the future vs real now, assume it was yesterday
     if (startTime > nowReal) {
       startTime.setDate(startTime.getDate() - 1);
     }
@@ -199,10 +224,10 @@ function calculateInterval() {
     startTime = nowReal;
   }
 
-  // Build finish time relative to startTime’s date (not necessarily today)
+  // Finish time relative to startTime's date
   let finishTime = buildTimeFromHHMM(finishValue, startTime);
 
-  // If finish is earlier/equal to start, assume finish is the next day
+  // If finish <= start, assume finish is next day
   if (finishTime <= startTime) {
     finishTime.setDate(finishTime.getDate() + 1);
   }
@@ -210,24 +235,18 @@ function calculateInterval() {
   const diffMs = finishTime - startTime;
 
   if (diffMs <= 0) {
-    resultDiv.textContent = "Interval: 0 min";
+    durationDiv.textContent = "Duration: 0 min";
+    intervalDiv.textContent = "Interval: 0 min";
     return;
   }
 
-  const intervalMs = diffMs / count;
+  // Duration display (smaller line)
+  const durationText = formatDuration(diffMs);
+  durationDiv.textContent = `Duration: ${durationText}${usingManual ? " (Manual Start)" : ""}`;
 
-  // Format interval as h/m/s so you can see it changing live (when using real time)
-  const totalSeconds = Math.max(0, Math.round(intervalMs / 1000));
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-
-  let output = "";
-  if (h > 0) output += `${h} hr `;
-  output += `${m} min ${s.toString().padStart(2, "0")} sec`;
-
-  const modeNote = usingManual ? " (using Manual Start)" : " (using current time)";
-  resultDiv.textContent = "Interval: " + output + modeNote;
+  // Interval display (big line)
+  const intervalSeconds = Math.max(0, Math.round((diffMs / count) / 1000));
+  intervalDiv.textContent = "Interval: " + formatHMS(intervalSeconds);
 }
 </script>
 
