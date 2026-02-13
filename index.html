@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Time Divider</title>
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #111;
+        color: #fff;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        margin: 0;
+    }
+
+    .container {
+        background: #1e1e1e;
+        padding: 30px;
+        border-radius: 10px;
+        box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        text-align: center;
+        width: 320px;
+    }
+
+    h1 {
+        margin-bottom: 20px;
+    }
+
+    input {
+        padding: 8px;
+        margin: 10px 0;
+        width: 100%;
+        border-radius: 5px;
+        border: none;
+        font-size: 16px;
+    }
+
+    button {
+        padding: 10px;
+        width: 100%;
+        border: none;
+        border-radius: 5px;
+        background: #4CAF50;
+        color: white;
+        font-size: 16px;
+        cursor: pointer;
+    }
+
+    button:hover {
+        background: #45a049;
+    }
+
+.result-box {
+    margin-top: 20px;
+    padding: 20px;
+    background: #000;
+    border: 2px solid #4CAF50;
+    border-radius: 8px;
+    font-size: 22px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    min-height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+    .result {
+        margin-top: 20px;
+        font-size: 18px;
+        font-weight: bold;
+    }
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <h1>Time Divider</h1>
+
+    <label>Finish Time:</label>
+    <input type="time" id="finishTime">
+
+<label>Manual Start (optional):</label>
+<input type="time" id="manualStartTime">
+
+<button type="button" id="clearManualBtn">Clear Manual</button>
+
+    <label>Count:</label>
+    <input type="number" id="countValue" min="1" placeholder="Enter a small number">
+
+<div class="result-box" id="result">
+    Interval will appear here
+</div>
+
+<script>
+const finishInput = document.getElementById("finishTime");
+const manualStartInput = document.getElementById("manualStartTime");
+const countInput = document.getElementById("countValue");
+const clearManualBtn = document.getElementById("clearManualBtn");
+const resultDiv = document.getElementById("result");
+
+let liveTimer = null;
+
+// ---------- Persistence ----------
+window.addEventListener("load", () => {
+  const savedFinish = localStorage.getItem("finishTime");
+  const savedCount = localStorage.getItem("countValue");
+  const savedManualStart = localStorage.getItem("manualStartTime");
+
+  if (savedFinish) finishInput.value = savedFinish;
+  if (savedCount) countInput.value = savedCount;
+  if (savedManualStart) manualStartInput.value = savedManualStart;
+
+  startLiveUpdates();
+});
+
+// Save inputs whenever they change, and restart live updates
+finishInput.addEventListener("input", () => {
+  localStorage.setItem("finishTime", finishInput.value);
+  startLiveUpdates();
+});
+
+countInput.addEventListener("input", () => {
+  localStorage.setItem("countValue", countInput.value);
+  startLiveUpdates();
+});
+
+manualStartInput.addEventListener("input", () => {
+  // Save manual start (or clear it if empty)
+  if (manualStartInput.value) {
+    localStorage.setItem("manualStartTime", manualStartInput.value);
+  } else {
+    localStorage.removeItem("manualStartTime");
+  }
+  startLiveUpdates();
+});
+
+// Clear Manual button
+clearManualBtn.addEventListener("click", () => {
+  manualStartInput.value = "";
+  localStorage.removeItem("manualStartTime");
+  startLiveUpdates();
+});
+
+// ---------- Live updating ----------
+function startLiveUpdates() {
+  if (liveTimer) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+
+  calculateInterval();
+  liveTimer = setInterval(calculateInterval, 1000);
+}
+
+function buildTimeFromHHMM(hhmm, referenceDate) {
+  const [hours, minutes] = hhmm.split(":").map(n => parseInt(n, 10));
+  const d = new Date(referenceDate);
+  d.setHours(hours);
+  d.setMinutes(minutes);
+  d.setSeconds(0);
+  d.setMilliseconds(0);
+  return d;
+}
+
+function calculateInterval() {
+  const finishValue = finishInput.value;
+  const manualStartValue = manualStartInput.value; // optional
+  const count = parseInt(countInput.value, 10);
+
+  if (!finishValue || !count || count <= 0) {
+    resultDiv.textContent = "Please enter a valid finish time and count.";
+    return;
+  }
+
+  const nowReal = new Date();
+
+  // Decide start time:
+  // - If Manual Start has a value, use that (today or yesterday if it would otherwise be in the future)
+  // - Otherwise, use real current time
+  let startTime;
+  let usingManual = false;
+
+  if (manualStartValue) {
+    usingManual = true;
+    startTime = buildTimeFromHHMM(manualStartValue, nowReal);
+
+    // If manual start is later than the real current time, assume it was yesterday
+    // (so it's a "start time I already began", not a future start)
+    if (startTime > nowReal) {
+      startTime.setDate(startTime.getDate() - 1);
+    }
+  } else {
+    startTime = nowReal;
+  }
+
+  // Build finish time relative to startTime’s date (not necessarily today)
+  let finishTime = buildTimeFromHHMM(finishValue, startTime);
+
+  // If finish is earlier/equal to start, assume finish is the next day
+  if (finishTime <= startTime) {
+    finishTime.setDate(finishTime.getDate() + 1);
+  }
+
+  const diffMs = finishTime - startTime;
+
+  if (diffMs <= 0) {
+    resultDiv.textContent = "Interval: 0 min";
+    return;
+  }
+
+  const intervalMs = diffMs / count;
+
+  // Format interval as h/m/s so you can see it changing live (when using real time)
+  const totalSeconds = Math.max(0, Math.round(intervalMs / 1000));
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+
+  let output = "";
+  if (h > 0) output += `${h} hr `;
+  output += `${m} min ${s.toString().padStart(2, "0")} sec`;
+
+  const modeNote = usingManual ? " (using Manual Start)" : " (using current time)";
+  resultDiv.textContent = "Interval: " + output + modeNote;
+}
+</script>
+
+</body>
+</html>
